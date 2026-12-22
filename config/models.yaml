@@ -1,0 +1,135 @@
+# Live model catalogue. Prices are USD per 1M tokens, checked on 2026-12-22 against:
+#   Anthropic  https://platform.claude.com/docs/en/about-claude/pricing
+#   OpenAI     https://developers.openai.com/api/docs/pricing
+#   Google     https://aistudio.google.com/docs/pricing
+#   DeepSeek   https://api-docs.deepseek.com/quick_start/pricing
+#
+# `profile` is the HELM-measured model whose quality curve is used as the starting estimate. With a
+# list, the best of them is used for each question (answer length comes from the first), and `lift`
+# is added on top. These are ASSUMPTIONS (a successor is at least as good as the measured
+# older model), not measurements. Feedback on real traffic corrects them.
+# `overhead` scales expected output tokens for models that bill hidden reasoning tokens. It is also
+# an assumption, and it is corrected by the usage each provider reports.
+# `tools`/`vision` say what this gateway can pass through, not everything the model can do.
+
+baseline: claude-opus-5-6   # what you would have paid by sending everything to one frontier model
+
+models:
+  - id: granite-4.0-micro
+    provider: local
+    upstream: ai/granite-4.0-micro
+    profile: granite-4.0-micro
+    context: 128000
+    prices:
+      - {input: 0.01, output: 0.06, cached_input: 0.01}   # own hardware: GPU time, not a bill
+
+  - id: gpt-6-luna
+    provider: openai
+    drop_params: [temperature, top_p]
+    profile: gpt-4.1-mini
+    overhead: 1.5
+    context: 1050000
+    tools: true
+    vision: true
+    prices:
+      - input: 0.10
+        output: 0.50
+        cached_input: 0.01
+        cache_write: 0.125
+        long_prompt: {above: 272000, input: 0.20, output: 0.75, cached_input: 0.02, cache_write: 0.25}
+
+  - id: claude-haiku-5-5
+    provider: anthropic
+    profile: claude-haiku-4-5
+    overhead: 1.5
+    effort: low
+    context: 1000000
+    prices:
+      - input: 0.10
+        output: 0.50
+        cached_input: 0.01
+        cache_write: 0.125
+        long_prompt: {above: 100000, input: 0.50, output: 2.50, cached_input: 0.05, cache_write: 0.625}
+
+  - id: deepseek-flash
+    provider: deepseek
+    profile: deepseek-v3
+    overhead: 1.5
+    context: 1000000
+    tools: true
+    prices:
+      - input: 0.15
+        output: 0.60
+        cached_input: 0.003
+        peak: {utc_hours: [[1, 4], [6, 10]], weekdays_only: true, multiplier: 2}
+
+  - id: gemini-3.1-flash-lite
+    provider: google
+    profile: gemini-2.5-flash-lite
+    context: 1000000
+    tools: true
+    vision: true
+    prices:
+      - {input: 0.25, output: 1.50, cached_input: 0.025}
+
+  - id: gemini-3.8-flash
+    provider: google
+    profile: gemini-2.5-flash-lite
+    lift: 0.08
+    overhead: 1.5
+    context: 1000000
+    tools: true
+    vision: true
+    prices:
+      - {input: 0.75, output: 3.75, cached_input: 0.075}
+      - {from: 2027-01-01, input: 1.50, output: 7.50, cached_input: 0.15}   # announced increase
+
+  - id: gpt-6.1-terra
+    provider: openai
+    drop_params: [temperature, top_p]
+    profile: gpt-4.1
+    lift: 0.02
+    overhead: 1.5
+    context: 1050000
+    tools: true
+    vision: true
+    prices:
+      - input: 1.00
+        output: 5.00
+        cached_input: 0.05
+        cache_write: 1.25
+        long_prompt: {above: 272000, input: 2.00, output: 7.50, cached_input: 0.10, cache_write: 2.50}
+
+  - id: claude-sonnet-5-6
+    provider: anthropic
+    profile: [claude-sonnet-4-5, gemini-3-pro, gpt-5-mini]
+    overhead: 1.5
+    effort: medium
+    context: 1000000
+    prices:
+      - {input: 2.00, output: 10.00, cached_input: 0.10, cache_write: 2.50}
+
+  - id: gpt-6.2-sol
+    provider: openai
+    drop_params: [temperature, top_p]
+    profile: [gpt-4.1, claude-sonnet-4-5, gemini-3-pro, gpt-5-mini]
+    overhead: 1.5
+    context: 1050000
+    tools: true
+    vision: true
+    prices:
+      - input: 2.00
+        output: 10.00
+        cached_input: 0.10
+        cache_write: 2.50
+        long_prompt: {above: 272000, input: 4.00, output: 15.00, cached_input: 0.20, cache_write: 5.00}
+
+  - id: claude-opus-5-6
+    provider: anthropic
+    profile: [claude-sonnet-4-5, gemini-3-pro, gpt-5-mini]
+    lift: 0.03
+    overhead: 1.5
+    effort: medium
+    context: 1000000
+    prices:
+      - {input: 4.00, output: 20.00, cached_input: 0.20, cache_write: 5.00}

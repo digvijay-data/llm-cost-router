@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM Cost Router</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 13h4l4-10h4M10 13h4' fill='none' stroke='%23257de0' stroke-width='2'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>LLM Cost Router</h1>
+    <p id="mode" class="muted"></p>
+  </div>
+  <label class="control">Team <select id="team"><option value="">All teams</option></select></label>
+</header>
+<main>
+  <section class="headline" aria-label="Savings">
+    <div class="hero"><span class="label">Saved in the last 30 days</span><strong id="saved"></strong><span id="saved-note" class="muted"></span></div>
+    <dl id="tiles"></dl>
+  </section>
+
+  <section>
+    <h2>Daily spend</h2>
+    <p class="muted">What the router paid, against the same tokens on <span class="baseline-name"></span>.</p>
+    <div id="spend" class="plot"></div>
+    <details><summary>Show as a table</summary><div class="scroll" id="spend-table"></div></details>
+  </section>
+
+  <div class="two">
+    <section>
+      <h2>Where requests went</h2>
+      <p class="muted">Share of requests answered by each model or by the cache.</p>
+      <div id="models"></div>
+    </section>
+    <section>
+      <h2>Savings by team</h2>
+      <p class="muted">Quality is the router's own estimate, not a measurement.</p>
+      <div class="scroll" id="teams"></div>
+    </section>
+  </div>
+
+  <section id="try">
+    <h2>Try a request</h2>
+    <p class="muted">See which model a prompt would go to, and why. No model is called.</p>
+    <div id="examples" class="chips"></div>
+    <form id="ask"><textarea id="prompt" rows="2" aria-label="Prompt"></textarea><button>Route it</button></form>
+    <fieldset id="policy" class="segments"><legend class="label">A correct answer is worth</legend>
+      <label><input type="radio" name="p" value="economy"><span>$0.002 economy</span></label>
+      <label><input type="radio" name="p" value="balanced" checked><span>$0.10 balanced</span></label>
+      <label><input type="radio" name="p" value="quality"><span>$1.00 quality</span></label>
+    </fieldset>
+    <p id="verdict" aria-live="polite"></p>
+    <div class="scroll" id="candidates"></div>
+  </section>
+
+  <section>
+    <h2>Does routing hurt quality?</h2>
+    <p class="muted" id="bench-note"></p>
+    <div id="bench" class="plot"></div>
+    <div class="legend"><span><i class="k line s1"></i>Router, at different settings</span><span><i class="k dot s2"></i>One model for everything</span></div>
+    <details><summary>Show as a table</summary><div class="scroll" id="bench-table"></div></details>
+  </section>
+
+  <section>
+    <h2>Price book</h2>
+    <p class="muted" id="upcoming"></p>
+    <div class="scroll" id="prices"></div>
+  </section>
+</main>
+<div id="tip" role="status" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

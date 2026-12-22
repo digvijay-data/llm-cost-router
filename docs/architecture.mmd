@@ -1,0 +1,15 @@
+flowchart LR
+  app[Your app<br/>OpenAI SDK] --> gate[Gateway<br/>team key]
+  gate --> cache{Answer cache<br/>exact, then meaning}
+  cache -- "hit: free" --> app
+  cache -- miss --> budget{Team budget}
+  budget -- over limit --> stop[Block, or<br/>local models only]
+  budget -- ok --> router[Router<br/>quality x value - cost]
+  helm[(35,410 real outcomes<br/>Stanford HELM)] -. trains .-> router
+  prices[(Price book<br/>dates, peak hours)] --> router
+  router --> send[Call best model]
+  send -- error --> next[Next model,<br/>other provider]
+  send -- broken JSON --> better[A better model]
+  send --> ledger[(Ledger)]
+  ledger --> dash[Savings dashboard]
+  ledger -. feedback, real lengths .-> router

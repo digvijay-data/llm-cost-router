@@ -1,0 +1,139 @@
+{
+ "threshold": 0.8,
+ "dev": {
+  "pairs": 50,
+  "similarity_only": {
+   "hit_rate": 0.88,
+   "wrong_hits": 11,
+   "wrong_hit_rate": 0.44,
+   "wrong": [
+    [
+     "Where is order 4411?",
+     "Where is order 4417?"
+    ],
+    [
+     "How do I enable two-factor authentication?",
+     "How do I disable two-factor authentication?"
+    ],
+    [
+     "Convert 10 km to miles",
+     "Convert 12 km to miles"
+    ],
+    [
+     "Which foods contain gluten?",
+     "Which foods do not contain gluten?"
+    ],
+    [
+     "What was revenue in Q1 2026?",
+     "What was revenue in Q2 2026?"
+    ],
+    [
+     "Convert USD to INR",
+     "Convert INR to USD"
+    ],
+    [
+     "What are the advantages of microservices?",
+     "What are the disadvantages of microservices?"
+    ],
+    [
+     "What is the maximum order value?",
+     "What is the minimum order value?"
+    ],
+    [
+     "Flights from Delhi to Mumbai",
+     "Flights from Mumbai to Delhi"
+    ],
+    [
+     "Is the store open on Sunday?",
+     "Is the store open on Monday?"
+    ],
+    [
+     "How to increase cache size in Redis",
+     "How to decrease cache size in Redis"
+    ]
+   ]
+  },
+  "with_guards": {
+   "hit_rate": 0.88,
+   "wrong_hits": 0,
+   "wrong_hit_rate": 0.0,
+   "wrong": []
+  }
+ },
+ "heldout": {
+  "pairs": 50,
+  "similarity_only": {
+   "hit_rate": 0.76,
+   "wrong_hits": 15,
+   "wrong_hit_rate": 0.6,
+   "wrong": [
+    [
+     "What is the price of 5 kg rice?",
+     "What is the price of 10 kg rice?"
+    ],
+    [
+     "Is the almond flour gluten free?",
+     "Is the wheat flour gluten free?"
+    ],
+    [
+     "Sort a list in ascending order in Python",
+     "Sort a list in descending order in Python"
+    ],
+    [
+     "Can I use the app without an account?",
+     "Can I use the app with an account?"
+    ],
+    [
+     "What is the tax on gold jewellery?",
+     "What is the tax on silver jewellery?"
+    ],
+    [
+     "Which plan includes API access?",
+     "Which plan excludes API access?"
+    ],
+    [
+     "Convert Celsius to Fahrenheit",
+     "Convert Fahrenheit to Celsius"
+    ],
+    [
+     "Is delivery free for orders above 500?",
+     "Is delivery free for orders above 300?"
+    ],
+    [
+     "What is a left join?",
+     "What is a right join?"
+    ],
+    [
+     "How do I pay with a credit card?",
+     "How do I pay with a debit card?"
+    ],
+    [
+     "How do I turn on notifications?",
+     "How do I turn off notifications?"
+    ],
+    [
+     "When was the first iPhone released?",
+     "When was the latest iPhone released?"
+    ],
+    [
+     "How do I migrate from MySQL to Postgres?",
+     "How do I migrate from Postgres to MySQL?"
+    ],
+    [
+     "What is the late fee for payments?",
+     "What is the late fee for returns?"
+    ],
+    [
+     "Is the mango pickle spicy?",
+     "Is the lemon pickle spicy?"
+    ]
+   ]
+  },
+  "with_guards": {
+   "hit_rate": 0.76,
+   "wrong_hits": 0,
+   "wrong_hit_rate": 0.0,
+   "wrong": []
+  }
+ }
+}
