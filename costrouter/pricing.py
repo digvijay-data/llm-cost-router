@@ -64,6 +64,7 @@ class Model:
     context: int = 128_000
     tools: bool = False
     vision: bool = False
+    forced_tools: bool = True  # accepts tool_choice "required" or a named tool
     effort: str | None = None
     drop_params: tuple[str, ...] = ()
 

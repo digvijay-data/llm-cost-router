@@ -56,6 +56,7 @@ class Request:
     max_output: int | None = None
     tools: bool = False
     vision: bool = False
+    forced_tool: bool = False  # the caller insists on a tool call
     conversation: str | None = None
     prefix_tokens: int = 0  # tokens already sent in earlier turns of this conversation
 
@@ -113,6 +114,7 @@ class Router:
         self._cols = [[profiles.index(p) for p in m.profile] for m in self._models]
         self._lift = np.array([m.lift for m in self._models])
         self._lock = threading.Lock()
+        self.on_learn: Callable[[str, str, str, float, float], None] | None = None  # keeps what was learned
         self._votes: dict[tuple[str, str], list[float]] = defaultdict(lambda: [0.0, 0.0])  # sum of errors, n
         self._length: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])  # actual, predicted tokens
         self._warm: OrderedDict[str, tuple[str, float]] = OrderedDict()  # conversation -> (model, time)
@@ -124,6 +126,20 @@ class Router:
             v = self._votes[model, task]
             v[0] += actual - expected
             v[1] += 1
+            if self.on_learn:
+                self.on_learn("votes", model, task, *v)
+
+    def restore(self, rows: Iterable[tuple[str, str, str, float, float]]) -> None:
+        """Load what earlier runs learned, so a restart does not start from the benchmark again."""
+        known = {m.id for m in self._models}
+        with self._lock:
+            for kind, model, task, a, b in rows:
+                if model not in known:
+                    continue
+                if kind == "votes":
+                    self._votes[model, task] = [a, b]
+                else:
+                    self._length[model] = [a, b]
 
     def correction(self, model: str, task: str) -> float:
         total, n = self._votes.get((model, task), (0.0, 0.0))
@@ -136,6 +152,8 @@ class Router:
         with self._lock:
             s = self._length[model]
             s[0], s[1] = s[0] * 0.99 + actual, s[1] * 0.99 + predicted_base
+            if self.on_learn:
+                self.on_learn("length", model, "", *s)
             if conversation:
                 self._warm[conversation] = (model, time.time() if now is None else now)
                 self._warm.move_to_end(conversation)
@@ -157,6 +175,8 @@ class Router:
             return blocked[m.id]
         if r.tools and not m.tools:
             return "no tool support"
+        if r.forced_tool and not m.forced_tools:
+            return "cannot be forced to call a tool"
         if r.vision and not m.vision:
             return "no image support"
         if r.input_tokens + (r.max_output or 1024) > m.context:

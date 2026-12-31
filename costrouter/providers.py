@@ -129,10 +129,94 @@ class OpenAICompatible:
         yield Reply({"role": "assistant", "content": "".join(parts)}, finish, self._usage(usage))
 
 
-class Anthropic:
-    """Claude through the official SDK. Text and structured output; tool calls go to other providers."""
+def indexed(calls: list[dict]) -> list[dict]:
+    """Complete tool calls as one stream delta."""
+    return [{"index": i, **c} for i, c in enumerate(calls)]
 
-    FINISH = {"end_turn": "stop", "stop_sequence": "stop", "max_tokens": "length", "refusal": "content_filter"}
+
+def _claude_image(url: str) -> dict:
+    """An OpenAI image_url (a link or a data URL) as a Claude image block."""
+    if not url.startswith("data:"):
+        return {"type": "image", "source": {"type": "url", "url": url}}
+    head, _, data = url[5:].partition(",")
+    if not head.endswith(";base64") or not data:
+        raise ProviderError("image data URLs must be base64", retryable=False, status=400)
+    return {"type": "image", "source": {"type": "base64", "media_type": head.split(";")[0], "data": data}}
+
+
+def _claude_content(content: str | list | None) -> str | list:
+    if not isinstance(content, list):
+        return content or ""
+    blocks = []
+    for part in content:
+        if part.get("type") == "text":
+            blocks.append({"type": "text", "text": part["text"]})
+        elif part.get("type") == "image_url":
+            image = part["image_url"]
+            blocks.append(_claude_image(image if isinstance(image, str) else image["url"]))
+    return blocks
+
+
+def claude_messages(messages: list[dict]) -> list[dict]:
+    """OpenAI chat history as Claude turns: tool calls become blocks, and all results of one turn share a message."""
+    out: list[dict] = []
+    for m in messages:
+        role = m["role"]
+        if role == "tool":
+            block = {"type": "tool_result", "tool_use_id": m["tool_call_id"], "content": flat_text(m.get("content"))}
+            if out and out[-1].get("_results"):
+                out[-1]["content"].append(block)
+            else:
+                out.append({"role": "user", "content": [block], "_results": True})
+        elif role == "assistant" and m.get("tool_calls"):
+            text = flat_text(m.get("content"))
+            blocks: list[dict] = [{"type": "text", "text": text}] if text.strip() else []
+            for call in m["tool_calls"]:
+                try:
+                    arguments = json.loads(call["function"].get("arguments") or "{}")
+                except ValueError as e:
+                    raise ProviderError("tool call arguments are not valid JSON", retryable=False, status=400) from e
+                name = call["function"]["name"]
+                blocks.append({"type": "tool_use", "id": call["id"], "name": name, "input": arguments})
+            out.append({"role": "assistant", "content": blocks})
+        elif role in ("user", "assistant"):
+            out.append({"role": role, "content": _claude_content(m.get("content"))})
+    return [{"role": m["role"], "content": m["content"]} for m in out]
+
+
+def claude_tools(body: dict) -> dict:
+    """`tools` and `tool_choice` in Claude's format."""
+    if not body.get("tools"):
+        return {}
+    tools = []
+    for t in body["tools"]:
+        f = t["function"]
+        tool = {"name": f["name"], "input_schema": f.get("parameters") or {"type": "object", "properties": {}}}
+        if f.get("description"):
+            tool["description"] = f["description"]
+        if f.get("strict"):
+            tool["strict"] = True
+        tools.append(tool)
+    choice = body.get("tool_choice") or "auto"
+    if isinstance(choice, dict):
+        chosen = {"type": "tool", "name": choice["function"]["name"]}
+    else:
+        chosen = {"type": {"required": "any"}.get(choice, choice)}
+    if body.get("parallel_tool_calls") is False and chosen["type"] != "none":
+        chosen["disable_parallel_tool_use"] = True
+    return {"tools": tools, "tool_choice": chosen}
+
+
+class Anthropic:
+    """Claude through the official SDK: text, structured output, images and tool calls."""
+
+    FINISH = {
+        "end_turn": "stop",
+        "stop_sequence": "stop",
+        "max_tokens": "length",
+        "refusal": "content_filter",
+        "tool_use": "tool_calls",
+    }
 
     def __init__(self, client=None):
         import anthropic
@@ -141,7 +225,13 @@ class Anthropic:
         self._client = client or anthropic.AsyncAnthropic(max_retries=1, timeout=120.0)
 
     def _args(self, model: Model, body: dict) -> dict:
-        system = [flat_text(m["content"]) for m in body["messages"] if m["role"] in ("system", "developer")]
+        try:
+            return self._build(model, body)
+        except (KeyError, TypeError, AttributeError) as e:
+            raise ProviderError(f"malformed message or tool: {e!r}", retryable=False, status=400) from e
+
+    def _build(self, model: Model, body: dict) -> dict:
+        system = [flat_text(m.get("content")) for m in body["messages"] if m["role"] in ("system", "developer")]
         fmt, config = body.get("response_format") or {}, {}
         if model.effort:
             config["effort"] = model.effort
@@ -153,13 +243,9 @@ class Anthropic:
         args = {
             "model": model.upstream,
             "max_tokens": cap + THINKING_ROOM if cap else 16_000,
-            "messages": [
-                {"role": m["role"], "content": flat_text(m["content"])}
-                for m in body["messages"]
-                if m["role"] in ("user", "assistant")
-            ],
+            "messages": claude_messages(body["messages"]),
             "cache_control": {"type": "ephemeral"},
-        }
+        } | claude_tools(body)
         if system:
             args["system"] = "\n\n".join(system)
         if config:
@@ -188,7 +274,17 @@ class Anthropic:
             cached_input=u.cache_read_input_tokens or 0,
             cache_write=u.cache_creation_input_tokens or 0,
         )
-        return Reply({"role": "assistant", "content": text}, self.FINISH.get(msg.stop_reason, "stop"), usage)
+        finish = self.FINISH.get(msg.stop_reason, "stop")
+        reply: dict = {"role": "assistant", "content": text}
+        # Calls of a cut-off or refused answer may be incomplete, so they are never passed on.
+        if finish == "tool_calls":
+            reply["content"] = text or None
+            reply["tool_calls"] = [
+                {"id": b.id, "type": "function", "function": {"name": b.name, "arguments": json.dumps(b.input)}}
+                for b in msg.content
+                if b.type == "tool_use"
+            ]
+        return Reply(reply, finish, usage)
 
     async def complete(self, model: Model, body: dict) -> Reply:
         try:
@@ -204,7 +300,10 @@ class Anthropic:
                 final = await s.get_final_message()
         except self._sdk.AnthropicError as e:
             raise self._error(e) from e
-        yield self._reply(final)
+        reply = self._reply(final)
+        if calls := reply.message.get("tool_calls"):
+            yield {"tool_calls": indexed(calls)}
+        yield reply
 
 
 class Simulated:

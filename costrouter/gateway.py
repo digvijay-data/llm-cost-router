@@ -15,10 +15,10 @@ from datetime import UTC, datetime
 import jsonschema
 import numpy as np
 
-from .cache import AnswerCache, cacheable, scope_key
+from .cache import AnswerCache, cacheable, personal, scope_key
 from .ledger import Budget, BudgetExceeded, BudgetState, Ledger
 from .pricing import Catalog, Usage
-from .providers import ProviderError, Reply, flat_text
+from .providers import ProviderError, Reply, flat_text, indexed
 from .router import MIN_CACHEABLE, POLICIES, Candidate, Decision, Request, Router, task_type
 
 MAX_ATTEMPTS = 3
@@ -157,6 +157,8 @@ class Gateway:
         self.cache = cache or AnswerCache()
         self.clock = clock
         self.breaker = Breaker(clock)
+        router.restore(ledger.learned())
+        router.on_learn = ledger.save_learned
 
     # ---------------------------------------------------------------- reading the request
 
@@ -190,6 +192,7 @@ class Gateway:
         )
         # Tool history needs tool support too, even if this turn sends no tool list.
         uses_tools = bool(body.get("tools")) or any(m["role"] == "tool" or m.get("tool_calls") for m in messages)
+        forced = bool(body.get("tools")) and (body.get("tool_choice") or "auto") not in ("auto", "none")
         # A short follow-up ("and for Python?") means little without the question before it.
         text = f"{users[-2]}\n{last}" if len(last) < 60 and len(users) > 1 else last
         last_turn = max(i for i, m in enumerate(messages) if m["role"] == "user")
@@ -206,6 +209,8 @@ class Gateway:
         }
         context = [messages[:last_turn], messages[last_turn + 1 :], shared, pinned, chosen or team.policy]
         now = self.clock()
+        # "Where is my order?" has another answer for every customer. Without `user` nobody knows whose it is.
+        anyone = not personal(last) or bool(body.get("user"))
         return Job(
             id=f"chatcmpl-{uuid.uuid4().hex[:24]}",
             team=team,
@@ -216,7 +221,7 @@ class Gateway:
             policy=chosen or team.policy,
             when=datetime.fromtimestamp(now, UTC),
             started=time.perf_counter(),
-            use_cache=not (no_cache or vision or uses_tools) and cacheable(last),
+            use_cache=not (no_cache or vision or uses_tools) and cacheable(last) and anyone,
             scope=scope_key(team.name, body.get("user"), last, context),
             routing=Request(
                 text=text,
@@ -224,6 +229,7 @@ class Gateway:
                 max_output=cap,
                 tools=uses_tools,
                 vision=vision,
+                forced_tool=forced,
                 conversation=conversation,
                 prefix_tokens=prefix,
             ),
@@ -447,7 +453,8 @@ class Gateway:
         """Yields message deltas, then the Result. Fallback is possible until the first delta is out."""
         if (job.body.get("response_format") or {}).get("type") in ("json_object", "json_schema"):
             result = await self.complete(job)  # must be checked as a whole before anyone sees it
-            yield {"content": result.reply.text}
+            calls = result.reply.message.get("tool_calls")
+            yield {"tool_calls": indexed(calls)} if calls else {"content": result.reply.text}
             yield result
             return
         await self._embed(job)

@@ -66,6 +66,10 @@ class Ledger:
         self._db.execute(f"CREATE TABLE IF NOT EXISTS requests ({cols})")
         self._db.execute("CREATE INDEX IF NOT EXISTS by_team ON requests (team, ts)")
         self._db.execute("CREATE INDEX IF NOT EXISTS by_ts ON requests (ts)")
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS learned "
+            "(kind TEXT, model TEXT, task TEXT, a REAL, b REAL, PRIMARY KEY (kind, model, task))"
+        )
         self._held: dict[str, tuple[str, float]] = {}
 
     def close(self) -> None:
@@ -132,6 +136,14 @@ class Ledger:
         with self._lock:
             cur = self._db.execute("UPDATE requests SET feedback = ? WHERE id = ? AND feedback IS NULL", (score, rid))
         return cur.rowcount == 1
+
+    def learned(self) -> list[tuple[str, str, str, float, float]]:
+        with self._lock:
+            return [tuple(r) for r in self._db.execute("SELECT kind, model, task, a, b FROM learned")]
+
+    def save_learned(self, kind: str, model: str, task: str, a: float, b: float) -> None:
+        with self._lock:
+            self._db.execute("INSERT OR REPLACE INTO learned VALUES (?, ?, ?, ?, ?)", (kind, model, task, a, b))
 
     def query(self, sql: str, args: tuple = ()) -> list[dict]:
         with self._lock:

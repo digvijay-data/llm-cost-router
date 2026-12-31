@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from conftest import fake_embed
 
-from costrouter.cache import AnswerCache, cacheable, differs, scope_key
+from costrouter.cache import AnswerCache, cacheable, differs, personal, scope_key
 
 
 @pytest.mark.parametrize(
@@ -57,3 +57,29 @@ def test_exact_expiry_and_size_limit():
     assert c.get("s", " GAMMA  three? ", np.zeros(384, np.float32), 3).kind == "exact"
     assert c.get("other", "gamma three", fake_embed("gamma three"), 3) is None
     assert c.get("s", "gamma three", fake_embed("gamma three"), 13) is None and len(c) == 0
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Where is my order?", True),
+        ("When will I get paid?", True),
+        ("mera order kahan hai", True),
+        ("मेरा ऑर्डर कहाँ है", True),
+        ("How do I return a damaged item?", False),
+        ("Can I pay by UPI?", False),
+        ("What is GST?", False),
+    ],
+)
+def test_personal_questions(text, expected):
+    assert personal(text) == expected
+
+
+def test_total_size_is_bounded_and_drops_the_least_used_scope():
+    c = AnswerCache(max_total=3)
+    v = fake_embed("alpha")
+    for i, scope in enumerate("abc"):
+        c.put(scope, "alpha", v, {"n": i}, now=i)
+    assert c.get("a", "alpha", v, 3)  # used again, so "b" is now the oldest
+    c.put("d", "alpha", v, {"n": 3}, now=4)
+    assert len(c) == 3 and c.get("b", "alpha", v, 4) is None and c.get("a", "alpha", v, 4)

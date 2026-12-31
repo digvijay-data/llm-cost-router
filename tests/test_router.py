@@ -23,7 +23,7 @@ def test_worth_more_buys_better_models(router):
 
 def test_capability_filters(router):
     d = router.decide(Request("hi there", 10, tools=True), NOW, 0.1)
-    assert all(c.model.tools for c in d.candidates) and d.excluded["claude-opus-5-6"] == "no tool support"
+    assert all(c.model.tools for c in d.candidates) and d.excluded["granite-4.0-micro"] == "no tool support"
     d = router.decide(Request("hi there", 200_000), NOW, 0.1)
     assert d.excluded == {"granite-4.0-micro": "context too small"}
     with pytest.raises(NoModel) as e:

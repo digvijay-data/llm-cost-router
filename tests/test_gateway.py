@@ -4,7 +4,7 @@ import pytest
 from conftest import ask
 
 from costrouter.gateway import AllFailed, BadRequest, Result, Team, json_problem
-from costrouter.ledger import Budget, BudgetExceeded
+from costrouter.ledger import Budget, BudgetExceeded, Ledger
 from costrouter.pricing import Usage
 from costrouter.providers import ProviderError
 
@@ -212,3 +212,39 @@ def test_feedback_counts_once(make):
     r = run(g, ask())
     assert g.feedback(r.id, 0.0) and not g.feedback(r.id, 0.0) and not g.feedback("missing", 1.0)
     assert g.router.correction(r.model, r.task) < 0
+
+
+def test_personal_answers_need_a_user_to_be_shared(make):
+    """Without `user`, one customer's order status must never be served to the next customer."""
+    gateway, provider = make()
+    for _ in range(2):
+        assert run(gateway, ask("Where is my order?")).source == "model"
+    first = run(gateway, ask("Where is my order?", user="u1"))
+    again = run(gateway, ask("Where is my order?", user="u1"))
+    other = run(gateway, ask("Where is my order?", user="u2"))
+    assert (first.source, again.source, other.source) == ("model", "exact", "model")
+
+
+def test_learning_survives_a_restart(make, tmp_path):
+    path = str(tmp_path / "ledger.db")
+    gateway, _ = make(usage=Usage(input=100, output=900), ledger=Ledger(path))
+    result = run(gateway, ask())
+    assert gateway.feedback(result.id, 0.0)
+    model = gateway.catalog.models[result.model]
+    learned = gateway.router.correction(result.model, result.task), gateway.router.length_factor(model)
+    gateway.ledger.close()
+    fresh, _ = make(ledger=Ledger(path))
+    assert (fresh.router.correction(result.model, result.task), fresh.router.length_factor(model)) == learned
+    assert learned[0] < 0
+
+
+def test_a_forced_tool_call_goes_to_a_model_that_accepts_it(make):
+    gateway, _ = make()
+    tool = {"type": "function", "function": {"name": "f"}}
+    job = gateway.prepare(TEAM, ask(tools=[tool], tool_choice="required"))
+    job.vector = gateway.router.embed("x")
+    excluded = gateway.decide(job).excluded
+    assert "claude-opus-5-6" in excluded and "claude-haiku-5-5" not in excluded
+    job = gateway.prepare(TEAM, ask(tools=[tool]))
+    job.vector = gateway.router.embed("x")
+    assert "claude-opus-5-6" not in gateway.decide(job).excluded

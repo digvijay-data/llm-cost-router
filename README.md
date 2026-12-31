@@ -65,10 +65,10 @@ flowchart LR
 
 | Feature | What it does |
 |---|---|
-| Drop-in API | OpenAI chat format, streaming included. OpenAI, Claude, Gemini, DeepSeek and local models (Docker Model Runner, Ollama, vLLM, llama.cpp) |
+| Drop-in API | OpenAI chat format with streaming, tool calls and images, translated for each provider. OpenAI, Claude, Gemini, DeepSeek and local models (Docker Model Runner, Ollama, vLLM, llama.cpp) |
 | Price book | Handles announced price changes, peak hours, long-prompt rates and prompt-cache rates |
 | Conversation aware | Switching models loses the provider's prompt cache. The router counts that cost before it switches |
-| Answer cache | Matches by meaning, with guards so "order 4411" never gets the answer for "order 4417" |
+| Answer cache | Matches by meaning, with guards so "order 4411" never gets the answer for "order 4417". Personal questions, in English or Hinglish, are kept per user, and not cached when the request names no `user` |
 | Budgets | Daily and monthly, per team. Cheaper models from 80%, then block or local models only. Money is reserved before each call, so parallel requests cannot overspend together |
 | Fallback | A failing model is retried on another provider and paused after 3 failures |
 | Escalation | If the answer breaks your JSON schema, a better model gets the request |
@@ -150,8 +150,9 @@ because a held-out set stops being held out once you fix what it found.
 - **Local model cost** in the benchmark is an estimate for a rented GPU, not a bill.
 - **What was tested live.** The full path ran against a real local model (Granite 4.0 Micro) with the OpenAI
   client. The cloud adapters are tested against fake servers with each provider's format, not real accounts.
-- Tool calls and images go to OpenAI, Gemini and DeepSeek models only. The cache and the learned corrections
-  live in memory, so run one process per database.
+- **Forced tool calls.** Some Claude models refuse a request that forces one particular tool, so the router
+  leaves them out for those requests.
+- The answer cache lives in memory, so run one process per database. Learned corrections survive a restart.
 
 ## Project layout
 
@@ -160,7 +161,7 @@ costrouter/   router, price book, cache, budgets and ledger, providers, API, tra
 config/       models and prices, teams and budgets
 dashboard/    plain HTML, CSS and JavaScript, also works as a static page
 data/         outcomes, embeddings (no question text), cache pairs, simulated traffic
-tests/        87 tests, including gates that recompute the numbers above
+tests/        101 tests, including gates that recompute the numbers above
 ```
 
 ```bash

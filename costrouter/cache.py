@@ -10,16 +10,25 @@ import hashlib
 import json
 import re
 import threading
-from collections import defaultdict
+from collections import OrderedDict
 from dataclasses import dataclass
 
 import numpy as np
 
 _NUMBER = re.compile(r"\d+(?:[.,:/-]\d+)*")
 _WORD = re.compile(r"[a-z]+(?:'[a-z]+)?")
-_PERSONAL = re.compile(r"\b(my|mine|me|i|i'm|i've|we|our|us)\b", re.I)
+# Hinglish and Hindi are included. Hindi has no \b here: its vowel signs do not count as word characters.
+_PERSONAL = re.compile(
+    r"\b(my|mine|me|i|i'm|i've|we|our|us|mera|meri|mere|mujhe|mujhko|maine|hamara|hamari|hamare|humara|humari|humare)\b"
+    r"|मेर[ाीे]|मुझे|मैंने|हमार[ाीे]",
+    re.I,
+)
+# "How do I return an item?" is about anyone, so its answer can be shared.
+_GENERIC = re.compile(r"\b((how|where|when) )?(do|can|should|could|would|may) (i|we)\b", re.I)
 _VOLATILE = re.compile(
-    r"\b(today|tonight|now|current(ly)?|latest|yesterday|tomorrow|this (week|month|year)|right now|live|random)\b", re.I
+    r"\b(today|tonight|now|current(ly)?|latest|yesterday|tomorrow|this (week|month|year)|right now|live|random"
+    r"|aaj|abhi|parso)\b|आज|अभी|परसों",
+    re.I,
 )
 _NEGATIONS = {"not", "no", "never", "without", "cannot", "except", "unless", "none", "neither", "exclude", "excluding"}
 _NUMBER_WORDS = dict(
@@ -270,16 +279,25 @@ class Hit:
     question: str
 
 
+def personal(text: str) -> bool:
+    """The answer depends on who asks."""
+    return bool(_PERSONAL.search(_GENERIC.sub(" ", text)))
+
+
 def scope_key(team: str, user: str | None, text: str, context: object) -> str:
     """Answers are shared only inside a team, for the same context, and per user if personal."""
-    who = user or "" if _PERSONAL.search(text) else ""
+    who = user or "" if personal(text) else ""
     return hashlib.sha256(json.dumps([team, who, context], sort_keys=True, default=str).encode()).hexdigest()
 
 
 class AnswerCache:
-    def __init__(self, threshold: float = 0.80, ttl_s: float = 86_400, max_per_scope: int = 5_000):
-        self.threshold, self.ttl_s, self.max_per_scope = threshold, ttl_s, max_per_scope
-        self._scopes: dict[str, list[tuple[float, str, dict]]] = defaultdict(list)
+    def __init__(
+        self, threshold: float = 0.80, ttl_s: float = 86_400, max_per_scope: int = 5_000, max_total: int = 50_000
+    ):
+        self.threshold, self.ttl_s, self.max_per_scope, self.max_total = threshold, ttl_s, max_per_scope, max_total
+        # Least recently used scope first. Every new conversation opens a scope, so they must be able to leave.
+        self._scopes: OrderedDict[str, list[tuple[float, str, dict]]] = OrderedDict()
+        self._size = 0
         self._vectors: dict[str, np.ndarray] = {}
         self._lock = threading.Lock()
 
@@ -291,7 +309,11 @@ class AnswerCache:
         rows = self._scopes.get(scope)
         if rows and rows[0][0] < now - self.ttl_s:  # rows are in time order
             keep = next((i for i, r in enumerate(rows) if r[0] >= now - self.ttl_s), len(rows))
-            self._scopes[scope], self._vectors[scope] = rows[keep:], self._vectors[scope][keep:]
+            self._size -= keep
+            if keep == len(rows):
+                del self._scopes[scope], self._vectors[scope]
+            else:
+                self._scopes[scope], self._vectors[scope] = rows[keep:], self._vectors[scope][keep:]
 
     def get(self, scope: str, text: str, vector: np.ndarray, now: float) -> Hit | None:
         with self._lock:
@@ -299,6 +321,7 @@ class AnswerCache:
             rows = self._scopes.get(scope)
             if not rows:
                 return None
+            self._scopes.move_to_end(scope)
             normal = self._normal(text)
             for _, question, response in reversed(rows):
                 if self._normal(question) == normal:
@@ -313,12 +336,19 @@ class AnswerCache:
 
     def put(self, scope: str, text: str, vector: np.ndarray, response: dict, now: float) -> None:
         with self._lock:
-            rows = self._scopes[scope]
+            rows = self._scopes.setdefault(scope, [])
+            self._scopes.move_to_end(scope)
             rows.append((now, text, response))
+            self._size += 1
             old = self._vectors.get(scope)
             self._vectors[scope] = vector[None] if old is None else np.vstack([old, vector])
             if len(rows) > self.max_per_scope:
                 self._scopes[scope], self._vectors[scope] = rows[1:], self._vectors[scope][1:]
+                self._size -= 1
+            while self._size > self.max_total and len(self._scopes) > 1:
+                oldest, dropped = self._scopes.popitem(last=False)
+                self._size -= len(dropped)
+                del self._vectors[oldest]
 
     def __len__(self) -> int:
-        return sum(map(len, self._scopes.values()))
+        return self._size
